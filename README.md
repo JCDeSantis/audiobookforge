@@ -31,6 +31,7 @@ Instead, Audiobook Forge helps create subtitle files for workflows such as:
 ## Features
 
 - Generate `.srt` subtitle files from local audiobook files
+- Generate `.vtt`, `.lrc`, and karaoke-style `.elrc` (enhanced LRC) companion outputs
 - Browse and queue books directly from an Audiobookshelf library
 - Automatically upload generated subtitles back to Audiobookshelf when possible
 - Save subtitles locally for standalone or fallback workflows
@@ -151,6 +152,37 @@ See the [Docker deployment guide](docs/docker.md) for CPU/GPU Compose commands, 
 5. Optionally attach an EPUB.
 6. Add the job to the queue.
 7. Collect the generated `.srt` files from the selected output folder.
+
+## Subtitle Formats
+
+| Format | Extension | Timing |
+| ------ | --------- | ------ |
+| SubRip | `.srt` | Sentence-level cues |
+| WebVTT | `.vtt` | Sentence-level cues |
+| LRC | `.lrc` | One timestamp per cue (line highlighting) |
+| Enhanced LRC (karaoke) | `.elrc` | One timestamp per cue **and** per word |
+
+The enhanced LRC variant uses the A2 karaoke extension: every line carries its
+line timestamp plus an inline `<mm:ss.cc>` tag before each word and a trailing
+tag marking the last word's end:
+
+```
+[00:00.00]<00:00.13> chaos<00:00.38> in<00:00.52> your<00:00.83> life,<00:01.18> the<00:01.61> at<00:02.40> times<00:02.47> completely<00:03.51> disorganized,<00:07.88>
+```
+
+Players that support enhanced LRC can therefore highlight word-by-word during
+playback; players that only know plain LRC ignore the inline tags and still
+time the line correctly.
+
+Word timings come from whisper.cpp's full JSON token timestamps, which are
+requested automatically for jobs that select `elrc`. In the Docker web runtime
+word timings survive checkpointing and are split correctly across multi-file
+audiobooks when uploading to Audiobookshelf. The Windows desktop runtime
+currently falls back to line-level timing for `elrc` output (identical to plain
+`.lrc`); choose `lrc` there unless you need the file naming.
+
+Note: Audiobookshelf stores uploaded subtitle files but its web player does not
+currently render enhanced LRC word highlighting; use a compatible player.
 
 ## Security And Privacy Notes
 

@@ -1,5 +1,8 @@
 export {
   convertSrtToFormat,
   getSubtitleMimeType,
-  splitSrtByDurations
+  parseWhisperFullJsonWords,
+  splitSrtByDurations,
+  splitEnhancedLrcByDurations
 } from '../../shared/subtitleFormats'
+export type { SubtitleWord } from '../../shared/subtitleFormats'

@@ -12,7 +12,11 @@ import type {
   WhisperProgressEvent
 } from '../../shared/types'
 import { classifyCudaFailure } from '../../shared/computeFallback'
-import { convertSrtToFormat } from '../../shared/subtitleFormats'
+import {
+  convertSrtToFormat,
+  parseWhisperFullJsonWords,
+  type SubtitleWord
+} from '../../shared/subtitleFormats'
 import { mergeSrts, offsetSrtContent } from '../../shared/subtitleSegments'
 import { ServerModelStore } from './modelStore'
 import { extractEpubVocabulary } from '../../core/context/epubVocabulary'
@@ -140,6 +144,7 @@ export class ServerTranscriber {
       onProgress({ phase: 'preparing', percent: 100 })
 
       const promptText = epubPath ? await extractEpubVocabulary(epubPath) : ''
+      const wantsWords = Array.from(new Set<SubtitleFormat>(['srt', ...formats])).includes('elrc')
       const duration = await this.probeDuration(wavPath)
       const segmentCount = Math.max(1, Math.ceil(duration / SEGMENT_SECONDS))
       const checkpoints = new ServerCheckpointStore(
@@ -165,9 +170,12 @@ export class ServerTranscriber {
         }
       }
       const completedSrts: string[] = []
+      const completedWords: SubtitleWord[][] = []
       for (let segmentIndex = 0; segmentIndex < segmentCount; segmentIndex += 1) {
         if (checkpoints.has(segmentIndex)) {
-          completedSrts.push(checkpoints.read(segmentIndex))
+          const restored = checkpoints.read(segmentIndex)
+          completedSrts.push(restored.srt)
+          completedWords.push(restored.words)
           onProgress({
             phase: 'transcribing',
             percent: 100,
@@ -229,7 +237,8 @@ export class ServerTranscriber {
           backend === 'cuda' ? 'cuda' : 'cpu',
           progress,
           signal,
-          promptText
+          promptText,
+          wantsWords
         )
         if (whisperResult.code !== 0 && backend === 'cuda') {
           fallbackReason = classifyCudaFailure(whisperResult.code, whisperResult.stderr)
@@ -249,7 +258,8 @@ export class ServerTranscriber {
               'cpu',
               progress,
               signal,
-              promptText
+              promptText,
+              wantsWords
             )
           }
         }
@@ -264,19 +274,38 @@ export class ServerTranscriber {
         const sourceSrt = `${outputBase}.srt`
         if (!existsSync(sourceSrt))
           throw new Error('Whisper completed without producing subtitles.')
+        let segmentWords: SubtitleWord[] = []
+        if (wantsWords) {
+          const sourceJson = `${outputBase}.json`
+          if (existsSync(sourceJson)) {
+            try {
+              segmentWords = parseWhisperFullJsonWords(readFileSync(sourceJson, 'utf-8'))
+            } catch {
+              // Word timing is best-effort; elrc output degrades to line timing.
+            }
+          }
+          segmentWords = segmentWords.map((word) => ({
+            ...word,
+            startSec: word.startSec + startSeconds,
+            endSec: word.endSec + startSeconds
+          }))
+          rmSync(sourceJson, { force: true })
+        }
         const segmentSrt = offsetSrtContent(readFileSync(sourceSrt, 'utf-8'), startSeconds)
-        checkpoints.commit(segmentIndex, segmentSrt)
+        checkpoints.commit(segmentIndex, segmentSrt, segmentWords)
         completedSrts.push(segmentSrt)
+        completedWords.push(segmentWords)
         rmSync(segmentWav, { force: true })
         rmSync(sourceSrt, { force: true })
       }
       const srt = mergeSrts(completedSrts)
+      const mergedWords = completedWords.flat()
       const baseName = safeBaseName(title || basename(audioPaths[0], extname(audioPaths[0])))
       const requestedFormats = Array.from(new Set<SubtitleFormat>(['srt', ...formats]))
       const resultArtifactIds: string[] = []
       for (const format of requestedFormats) {
         const resultPath = join(resultDir, `${baseName}.${format}`)
-        writeFileSync(resultPath, convertSrtToFormat(srt, format), 'utf-8')
+        writeFileSync(resultPath, convertSrtToFormat(srt, format, mergedWords), 'utf-8')
         const existing = this.artifacts.list().find((artifact) => artifact.path === resultPath)
         const artifact =
           existing ??
@@ -344,7 +373,9 @@ export class ServerTranscriber {
         selfTestBase,
         'cuda',
         () => undefined,
-        signal
+        signal,
+        '',
+        false
       )
       if (whisper.code === 0 && existsSync(`${selfTestBase}.srt`)) {
         return { available: true, reason: null }
@@ -369,7 +400,9 @@ export class ServerTranscriber {
     try {
       return Promise.resolve(readWavDuration(wavPath))
     } catch (err) {
-      return Promise.reject(new Error(`Unable to determine prepared audio duration: ${String(err)}`))
+      return Promise.reject(
+        new Error(`Unable to determine prepared audio duration: ${String(err)}`)
+      )
     }
   }
 
@@ -381,7 +414,8 @@ export class ServerTranscriber {
     backend: 'cpu' | 'cuda',
     onProgress: (progress: Omit<WhisperProgressEvent, 'jobId'>) => void,
     signal: AbortSignal,
-    promptText = ''
+    promptText = '',
+    fullJson = false
   ): Promise<ProcessResult> {
     if (!existsSync(executable)) throw new Error(`Whisper ${backend} executable is unavailable.`)
     const args = [
@@ -398,6 +432,9 @@ export class ServerTranscriber {
       '-t',
       String(Math.max(1, Math.min(cpus().length, 8)))
     ]
+    // Full JSON carries per-token timestamps, which power karaoke-style
+    // enhanced LRC output. It is only requested when a job needs it.
+    if (fullJson) args.push('-ojf')
     if (promptText) args.push('--prompt', promptText)
     const allowGpu = this.config.whisperAllowGpu && this.getComputePreference() !== 'cpu'
     if (backend === 'cpu' && !allowGpu) args.push('--no-gpu')

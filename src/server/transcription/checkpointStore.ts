@@ -3,10 +3,49 @@ import { join } from 'path'
 import type { DataPaths } from '../../core/platform/dataPaths'
 import type { ArtifactStore } from '../../core/artifacts/artifactStore'
 import { readVersionedJson, writeVersionedJson } from '../../core/persistence/atomicJsonStore'
+import type { SubtitleWord } from '../../shared/subtitleFormats'
 
 interface SegmentCheckpointData {
   segmentCount: number
   completed: number[]
+}
+
+export interface SegmentCheckpoint {
+  srt: string
+  words: SubtitleWord[]
+}
+
+const WORD_ENVELOPE_PREFIX = '{"v":2'
+
+/**
+ * Restores a committed segment. Word-timed checkpoints carry a versioned JSON
+ * envelope ({ v: 2, srt, words }); older checkpoints are plain offset SRT
+ * content without word data.
+ */
+export function parseSegmentCheckpoint(content: string): SegmentCheckpoint {
+  const trimmed = content.trimStart()
+  if (!trimmed.startsWith(WORD_ENVELOPE_PREFIX)) return { srt: content, words: [] }
+  try {
+    const parsed = JSON.parse(trimmed) as { v?: unknown; srt?: unknown; words?: unknown }
+    if (
+      parsed.v === 2 &&
+      typeof parsed.srt === 'string' &&
+      Array.isArray(parsed.words) &&
+      parsed.words.every(
+        (word) =>
+          word &&
+          typeof word === 'object' &&
+          typeof (word as SubtitleWord).text === 'string' &&
+          Number.isFinite((word as SubtitleWord).startSec) &&
+          Number.isFinite((word as SubtitleWord).endSec)
+      )
+    ) {
+      return { srt: parsed.srt, words: parsed.words as SubtitleWord[] }
+    }
+  } catch {
+    // Fall through to legacy handling.
+  }
+  return { srt: content, words: [] }
 }
 
 function isCheckpoint(value: unknown): value is SegmentCheckpointData {
@@ -66,14 +105,15 @@ export class ServerCheckpointStore {
     return this.data.completed.includes(index) && existsSync(this.segmentPath(index))
   }
 
-  read(index: number): string {
-    return readFileSync(this.segmentPath(index), 'utf-8')
+  read(index: number): SegmentCheckpoint {
+    return parseSegmentCheckpoint(readFileSync(this.segmentPath(index), 'utf-8'))
   }
 
-  commit(index: number, srt: string): void {
+  commit(index: number, srt: string, words: SubtitleWord[] = []): void {
     const path = this.segmentPath(index)
     const temporary = `${path}.tmp`
-    writeFileSync(temporary, srt, 'utf-8')
+    const content = words.length ? JSON.stringify({ v: 2, srt, words }) : srt
+    writeFileSync(temporary, content, 'utf-8')
     renameSync(temporary, path)
     if (!this.data.completed.includes(index)) {
       this.data.completed.push(index)

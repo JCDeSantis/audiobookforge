@@ -30,10 +30,28 @@ describe('server transcription checkpoints', () => {
     const restored = new ServerCheckpointStore(paths, restoredArtifacts, 'job-1', 3)
 
     expect(restored.has(0)).toBe(true)
-    expect(restored.read(0)).toBe('completed segment')
+    expect(restored.read(0)).toEqual({ srt: 'completed segment', words: [] })
     expect(restored.has(1)).toBe(false)
     expect(restoredArtifacts.list()).toHaveLength(1)
     expect(restoredArtifacts.list()[0].references).toEqual(['job:job-1'])
+  })
+
+  it('round-trips word data through the versioned checkpoint envelope', () => {
+    const paths = createDataPaths(root)
+    const artifacts = new ArtifactStore(paths)
+    const store = new ServerCheckpointStore(paths, artifacts, 'job-words', 2)
+    const words = [
+      { text: ' Hello', startSec: 0.1, endSec: 0.4 },
+      { text: ' world.', startSec: 0.4, endSec: 0.9 }
+    ]
+
+    store.commit(0, 'segment srt', words)
+
+    const restoredArtifacts = new ArtifactStore(paths)
+    restoredArtifacts.load()
+    const restored = new ServerCheckpointStore(paths, restoredArtifacts, 'job-words', 2)
+    expect(restored.has(0)).toBe(true)
+    expect(restored.read(0)).toEqual({ srt: 'segment srt', words })
   })
 
   it('invalidates completed indices when the segmentation layout changes', () => {
