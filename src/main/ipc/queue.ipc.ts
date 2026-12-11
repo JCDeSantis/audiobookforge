@@ -55,7 +55,7 @@ type QueueAddPayload = Omit<
 >
 
 const VALID_MODELS = new Set<WhisperModel>(WHISPER_MODELS.map((model) => model.id))
-const VALID_SUBTITLE_FORMATS = new Set<SubtitleFormat>(['srt', 'vtt', 'lrc'])
+const VALID_SUBTITLE_FORMATS = new Set<SubtitleFormat>(['srt', 'vtt', 'lrc', 'elrc'])
 const VALID_JOB_STATUSES = new Set<TranscriptionJob['status']>([
   'queued',
   'running',
@@ -133,7 +133,9 @@ function sanitizeSubtitleFormats(value: unknown): SubtitleFormat[] {
 
   const requested = new Set<SubtitleFormat>(value as SubtitleFormat[])
   requested.add('srt')
-  return (['srt', 'vtt', 'lrc'] as SubtitleFormat[]).filter((format) => requested.has(format))
+  return (['srt', 'vtt', 'lrc', 'elrc'] as SubtitleFormat[]).filter((format) =>
+    requested.has(format)
+  )
 }
 
 function sanitizeQueueAddPayload(jobData: unknown): QueueAddPayload {

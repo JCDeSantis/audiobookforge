@@ -97,7 +97,7 @@ export interface WhisperProgressEvent {
 // ─── Queue ───────────────────────────────────────────────────────────────────
 
 export type JobStatus = 'queued' | 'running' | 'paused' | 'done' | 'failed' | 'cancelled'
-export type SubtitleFormat = 'srt' | 'vtt' | 'lrc'
+export type SubtitleFormat = 'srt' | 'vtt' | 'lrc' | 'elrc'
 
 export interface TranscriptionJob {
   id: string

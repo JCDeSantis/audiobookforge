@@ -31,13 +31,14 @@ describe('App shell composer flow', () => {
     expect(screen.queryByRole('button', { name: 'Continue' })).not.toBeInTheDocument()
   })
 
-  it('allows VTT and LRC companion outputs to be selected', () => {
+  it('allows VTT, LRC and enhanced LRC companion outputs to be selected', () => {
     render(<App />)
 
     fireEvent.click(screen.getByRole('checkbox', { name: /vtt/i }))
-    fireEvent.click(screen.getByRole('checkbox', { name: /lrc/i }))
+    fireEvent.click(screen.getByRole('checkbox', { name: 'lrc' }))
+    fireEvent.click(screen.getByRole('checkbox', { name: /elrc/i }))
 
-    expect(useAppStore.getState().wizard.subtitleFormats).toEqual(['srt', 'vtt', 'lrc'])
+    expect(useAppStore.getState().wizard.subtitleFormats).toEqual(['srt', 'vtt', 'lrc', 'elrc'])
   })
 
   it('reveals local output settings and only enables continue when required fields exist', () => {

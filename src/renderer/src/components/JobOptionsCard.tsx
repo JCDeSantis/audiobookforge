@@ -82,8 +82,8 @@ export function JobOptionsCard(): React.JSX.Element {
               Experimental
             </span>
           </div>
-          <div className="grid h-10 grid-cols-3 gap-1.5 rounded-[14px] border border-[#4a1d1d] bg-[#100606] p-1">
-            {(['srt', 'vtt', 'lrc'] as const).map((format) => (
+          <div className="grid h-10 grid-cols-4 gap-1.5 rounded-[14px] border border-[#4a1d1d] bg-[#100606] p-1">
+            {(['srt', 'vtt', 'lrc', 'elrc'] as const).map((format) => (
               <label
                 className={`flex min-w-0 items-center justify-center gap-1 rounded-[10px] border px-1.5 transition-colors ${
                   wizard.subtitleFormats.includes(format)

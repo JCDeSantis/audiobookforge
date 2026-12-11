@@ -14,6 +14,7 @@ import type { ServerAbsSession, ServerAbsSessionStore } from './sessionStore'
 import {
   convertSrtToFormat,
   getSubtitleMimeType,
+  splitEnhancedLrcByDurations,
   splitSrtByDurations
 } from '../../shared/subtitleFormats'
 import type { SubtitleFormat } from '../../shared/types'
@@ -358,22 +359,28 @@ export class ServerAbsClient {
     const mergedSrt = (await readFile(srtPath)).toString('utf-8')
     const formats = resultPaths
       .map((path) => extname(path).slice(1).toLowerCase())
-      .filter((format): format is SubtitleFormat => ['srt', 'vtt', 'lrc'].includes(format))
+      .filter((format): format is SubtitleFormat => ['srt', 'vtt', 'lrc', 'elrc'].includes(format))
     const audioFiles = [...book.audioFiles].sort((left, right) => left.index - right.index)
-    const splitSrts = splitSrtByDurations(
-      mergedSrt,
-      audioFiles.map((audio) => audio.duration)
-    )
+    const durations = audioFiles.map((audio) => audio.duration)
+    const splitSrts = splitSrtByDurations(mergedSrt, durations)
+    const elrcPath = resultPaths.find((path) => extname(path).toLowerCase() === '.elrc')
+    const splitElrcs = elrcPath
+      ? splitEnhancedLrcByDurations((await readFile(elrcPath)).toString('utf-8'), durations)
+      : []
     const uploads = audioFiles.flatMap((audio, audioIndex) => {
       const partSrt = splitSrts[audioIndex] ?? ''
-      if (!partSrt.trim()) return []
+      const partElrc = splitElrcs[audioIndex] ?? ''
+      if (!partSrt.trim() && !partElrc.trim()) return []
       const base =
         basename(audio.metadata.filename, extname(audio.metadata.filename))
           .replace(/[^a-zA-Z0-9 _.-]/g, ' ')
           .trim() || `transcript-${audioIndex + 1}`
       return formats.map((format) => ({
         filename: `${base}.${format}`,
-        content: Buffer.from(convertSrtToFormat(partSrt, format), 'utf-8'),
+        content:
+          format === 'elrc'
+            ? Buffer.from(partElrc, 'utf-8')
+            : Buffer.from(convertSrtToFormat(partSrt, format), 'utf-8'),
         contentType: getSubtitleMimeType(format)
       }))
     })
